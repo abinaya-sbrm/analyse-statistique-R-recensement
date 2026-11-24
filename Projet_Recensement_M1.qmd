@@ -1,0 +1,992 @@
+---
+lang: fr
+format:
+  pdf:
+    documentclass: scrreprt
+    classoption: [a4paper, 11pt, oneside]
+    geometry: [margin=2cm]
+    number-sections: true
+    toc: true
+    toc-depth: 2
+    colorlinks: true
+    linkcolor: bleu
+    fig-width: 6.5
+    fig-height: 3
+    fig-pos: "H"
+    tbl-cap-location: top
+    include-in-header:
+      text: |
+        \usepackage{float}
+        \floatplacement{table}{H}
+        \floatplacement{figure}{H}
+        \usepackage{booktabs}
+        \usepackage{tikz}
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,commandchars=\\\{\}}
+        \definecolor{bleu}{HTML}{1f3a5f}
+        \usepackage[headsepline]{scrlayer-scrpage}
+        \pagestyle{scrheadings}
+        \clearpairofpagestyles
+        \automark{chapter}
+        \ihead{\small\headmark}
+        \cfoot*{\pagemark}
+        \addtokomafont{chapter}{\color{bleu}}
+        \addtokomafont{section}{\color{bleu}}
+        \addtokomafont{subsection}{\color{bleu}}
+        \RedeclareSectionCommand[beforeskip=0pt, afterskip=1.2\baselineskip]{chapter}
+    include-before-body:
+      text: |
+        \begin{titlepage}
+        \noindent\begin{tikzpicture}[remember picture, overlay]
+          \fill[bleu] (current page.north west) rectangle ([yshift=-7.2cm]current page.north east);
+          \fill[bleu!25] ([yshift=-7.2cm]current page.north west) rectangle ([yshift=-7.5cm]current page.north east);
+        \end{tikzpicture}\par\vspace*{-\baselineskip}
+        {\color{white}
+        {\LARGE\scshape Université Paris Cité\par}
+        \vspace{0.25cm}
+        {\normalsize Master 1 Informatique -- Machine Learning pour la Science des Données\par}
+        \vspace{0.25cm}
+        {\normalsize Statistiques et Probabilités\par}}
+        \vspace{5.2cm}
+        {\fontsize{30}{36}\selectfont\bfseries\color{bleu} Analyses statistiques\\[0.1cm] et interprétation des résultats\par}
+        \vspace{0.6cm}
+        {\color{bleu}\rule{3cm}{2pt}\par}
+        \vspace{0.6cm}
+        {\Large Analyse exploratoire et modélisation statistique\par}
+        \vfill
+        {\large\bfseries Maxence \textsc{DUFOUR}\par}
+        \vspace{0.15cm}
+        {\large\bfseries Abinaya \textsc{SUBRAMANIAM}\par}
+        \vspace{1.2cm}
+        {\color{bleu}\rule{\linewidth}{0.6pt}\par}
+        \vspace{0.3cm}
+        {\small\color{black!65} Enseignant : Mohamed \textsc{Mellouk} \hfill Année universitaire 2026--2027\par}
+        \end{titlepage}
+crossref:
+  tbl-title: "Tableau"
+  tbl-prefix: "tableau"
+  fig-prefix: "figure"
+  sec-prefix: "section"
+execute:
+  echo: false
+  warning: false
+  message: false
+knitr:
+  opts_chunk:
+    fig.align: center
+    dev: pdf
+---
+
+```{r}
+#| label: setup
+library(knitr)
+library(kableExtra)
+
+# Format français des nombres pour le texte (virgule décimale)
+f   <- function(x, d = 1) formatC(x, format = "f", digits = d, decimal.mark = ",", big.mark = " ")
+pct <- function(x, d = 1) paste0(f(100 * x, d), " %")
+
+# Mise en forme commune des tableaux
+tab <- function(x, digits = 1, size = 9, scale = FALSE, ...) {
+  kbl(x, booktabs = TRUE, digits = digits, row.names = FALSE, linesep = "",
+      format.args = list(decimal.mark = ",", big.mark = " "), ...) |>
+    kable_styling(latex_options = if (scale) "scale_down" else "basic", font_size = size)
+}
+
+# Palette + style graphique pour tout le rapport
+
+col1 <- "#1f3a5f"
+col2 <- "#c0843f"
+col3 <- "#7a9e9f"
+fond <- "#e4e9ef"
+ gris <- "#8a8a85"
+style <- function(...) par(las = 1, bty = "n", mgp = c(2.2, 0.6, 0), tcl = -0.3,
+                           cex.axis = 0.85, cex.lab = 0.9, cex.main = 0.95,
+                           col.axis = "#444444", ...)
+```
+
+# Introduction {.unnumbered}
+
+Ce rapport présente deux analyses statistiques réalisées sous R.
+
+-   La **partie 1** porte sur un extrait de la *Current Population Survey* (CPS) de juillet 2012 : 599 personnes en emploi aux États-Unis, décrites par leurs caractéristiques démographiques, professionnelles et familiales, et par leur salaire horaire. L'objectif est de décrire cette population et d'étudier les écarts de salaire selon la profession, le sexe, le diplôme, l'âge et la syndicalisation.
+-   La **partie 2** porte sur le jeu de données `Boston` (package `MASS`) : 506 secteurs de l'agglomération de Boston en 1970. On y modélise la valeur des logements en fonction de la part de population à faible statut socio-économique, par une droite, un régressogramme puis des polynômes.
+
+Dans les deux cas, les analyses sont **descriptives** : une association observée ne prouve pas une relation de cause à effet. Les résultats secondaires sont regroupés en annexe.
+
+# Explorer et interpréter des données socio-économiques {#sec-partie1}
+
+## Données et qualité des données
+
+### Importation et structure
+
+```{r}
+#| label: import
+df <- read.table("Recensement.txt", header = TRUE)
+n <- nrow(df)
+```
+
+Le fichier `Recensement.txt` est importé avec `read.table(header = TRUE)`. Il contient **`r n` observations** et **`r ncol(df)` variables**. L'**unité statistique est l'individu** en emploi, âgé plus de 15 ans, interrogé dans l'enquête *Current Population Survey* de juillet 2012. Ces données servent à une étude historique : elles ne décrivent pas la situation actuelle.
+
+La @tbl-apercu présente les cinq premières lignes. Le fichier ne contient aucun identifiant direct (nom, adresse, numéro). Les variables restantes sont trop générales pour réidentifier quelqu'un.
+
+```{r}
+#| label: tbl-apercu
+#| tbl-cap: "Cinq premières observations du fichier"
+tab(head(df, 5), digits = 2, size = 8, scale = TRUE)
+```
+
+### Types statistiques des variables
+
+```{r}
+#| label: tbl-types
+#| tbl-cap: "Dictionnaire des variables et type"
+
+dico <- data.frame(
+  Variable = names(df),
+  Type = c("quantitative discrète", "qualitative nominale", "qualitative nominale",
+           "qualitative nominale", "quantitative continue", "qualitative nominale",
+           "qualitative nominale", "qualitative ordinale", "quantitative discrète",
+           "quantitative discrète", "qualitative ordinale"),
+  Description = c("Âge (années)", "Sexe : F, M", "Région : NE, MW (codé NW), S, W",
+                  "Statut marital : C, M, V, D, S","Salaire horaire ($/heure)",
+                  "Appartenance syndicale : oui, non", "Catégorie professionnelle (codes 1 à 10)",
+                  "Niveau d'études (codes 32 à 46)", "Nombre de personnes du foyer",
+                  "Nombre d'enfants du foyer", "Classe de revenu annuel du foyer (codes 1 à 16)"))
+tab(dico, size = 9)
+```
+
+Trois variables codées en chiffres ne sont pas quantitatives :
+ **`CATEGORIE`** est *nominale* : ses codes sont de simples étiquettes, leur moyenne n'aurait aucun sens.
+ **`NIV_ETUDES`** est *ordinale* : les codes suivent le parcours scolaire, mais les écarts entre codes ne sont pas égaux.
+ **`REV_FOYER`** est *ordinale* : on connaît l'ordre des classes de revenu, pas le montant exact.
+
+### Contrôles : types R, modalités, valeurs manquantes, doublons {#sec-controles}
+
+```{r}
+#| label: clc-controle
+#| include: false
+
+controle <- data.frame(
+  Variable    = names(df),
+  `Type R`    = sapply(df, \(x) class(x)[1]),
+  `NA`        = colSums(is.na(df)),
+  `Valeurs distinctes` = sapply(df, \(x) length(unique(x))),
+   Min = sapply(df, \(x) if (is.numeric(x)) as.character(min(x)) else "–"),
+   Max = sapply(df, \(x) if (is.numeric(x)) as.character(max(x)) else "–"),
+   check.names = FALSE)
+
+
+n_dup <- sum(duplicated(df))
+n_cc  <- sum(complete.cases(df))
+```
+
+Les contrôles réalisés avec `str()`, `is.na()`, `complete.cases()` et `duplicated()` (détail en annexe, @tbl-controle) montrent que les données sont complètes : les `r n_cc` lignes ne contiennent **aucune valeur manquante** et on ne compte **aucun doublon**. Ils font aussi ressortir trois points :
+
+-   **Types R** : les variables qualitatives, lues comme des chaînes de caractères ou des entiers, sont converties en facteurs, ordonnés pour `NIV_ETUDES` et `REV_FOYER`.
+-   **Région** : le fichier code **NW** ce que le dictionnaire appelle **MW** (Mid-Ouest). Aucune autre modalité ne manque, on considère donc qu'il s'agit de la même région.
+-   **`REV_FOYER`** : le dictionnaire laisse un trou entre 14 500 et 15 000 \$. Dans le codage officiel de la CPS, la classe 5 va jusqu'à 14 999 \$ : la borne indiquée est très probablement une erreur du dictionnaire, qui ne modifie pas les codes du fichier.
+```{r}
+#| label: conversion
+lib_cat <- c("1 Gestion, finance", "2 Prof. libérale", "3 Services", "4 Vente",
+             "5 Bureau, admin.", "6 Agriculture", "7 Construction",
+             "8 Maintenance", "9 Production", "10 Transport")
+df$SEXE       <- factor(df$SEXE, levels = c("F", "M"))
+df$REGION     <- factor(df$REGION, levels = c("NE", "NW", "S", "W"))
+df$STAT_MARI  <- factor(df$STAT_MARI, levels = c("C", "M", "D", "S", "V"))
+df$SYNDICAT   <- factor(df$SYNDICAT, levels = c("non", "oui"))
+df$CATEGORIE  <- factor(df$CATEGORIE, levels = 1:10)
+df$NIV_ETUDES <- factor(df$NIV_ETUDES, levels = 32:46, ordered = TRUE)
+df$REV_FOYER  <- factor(df$REV_FOYER, levels = 1:16, ordered = TRUE)
+```
+
+```{r}
+#| include: false 
+#| label: tbl-modalites1
+#| tbl-cap: "Modalités présentes et effectifs des variables qualitatives (n = 599)"
+quali <- names(df)[sapply(df, is.factor)]
+modalites <- data.frame(
+  Variable = quali,
+  `Modalités (effectif)` = sapply(df[quali], \(x) {
+    t <- table(x); paste0(names(t), " (", t, ")", collapse = ", ") }),
+  check.names = FALSE)
+tab(modalites, size = 8) |> column_spec(2, width = "13cm")
+```
+
+### Valeurs impossibles ou suspectes
+
+```{r}
+#| label: regles
+regles <- list(
+  "AGE < 16 ou > 85 (hors champ)"                  = df$AGE < 16 | df$AGE > 85,
+  "AGE = 16 ou 17 ans"                             = df$AGE %in% 16:17,
+  "SAL_HOR <= 0"                                   = df$SAL_HOR <= 0,
+  "SAL_HOR < 7,25 $ (minimum fédéral 2012)"        = df$SAL_HOR < 7.25,
+  "SAL_HOR >= 99 $"                                = df$SAL_HOR >= 99,
+  "NB_PERS < 1"                                    = df$NB_PERS < 1,
+  "NB_ENF > NB_PERS - 1 (pas d'adulte)"            = df$NB_ENF > df$NB_PERS - 1,
+  "NB_PERS >= 10"                                  = df$NB_PERS >= 10)
+bilan <- data.frame(`Règle de contrôle` = names(regles),
+                    `Observations signalées` = sapply(regles, sum),
+                    check.names = FALSE)
+df$suspect <- Reduce(`|`, regles)
+n_susp <- sum(df$suspect)
+n_min  <- sum(df$SAL_HOR < 7.25)
+```
+
+```{r}
+#| label: tbl-regles
+#| tbl-cap: "Règles de contrôle définies a priori et nombre d'observations signalées"
+tab(bilan, size = 8.5)
+```
+
+Aucune valeur n'est **impossible**. Au total, **`r n_susp` observations sont suspectes**.
+
+-   **`r n_min` salaires sont inférieurs à 7,25 \$/h**, dont plusieurs autour de 2 à 3 \$/h. Ces valeurs peuvent être légales : les salariés payés au pourboire (restauration) ont un minimum fédéral de 2,13 \$/h, et certaines activités sont exemptées. Elles peuvent aussi venir d'une erreur de déclaration, par exemple un salaire hebdomadaire mal converti.
+-   **Un salaire de 99 \$/h**, ronde et maximale, pourrait correspondre à une valeur plafonnée par l'enquête.
+
+Supprimer ces observations automatiquement serait arbitraire. Nous préférons mesurer leur effet sur les résultats.
+
+```{r}
+#| label: tbl-sensibilite
+#| tbl-cap: "Sensibilité des indicateurs de SAL_HOR ($/heure) aux choix de population"
+sens_fun <- function(x) c(n = length(x), Moyenne = mean(x), Médiane = median(x),
+                          `Écart-type` = sd(x), Q1 = unname(quantile(x, .25)),
+                          Q3 = unname(quantile(x, .75)))
+sens <- rbind(
+  "Tous les salaires (population retenue)" = sens_fun(df$SAL_HOR),
+  "Sans les salaires < 7,25 $"             = sens_fun(df$SAL_HOR[df$SAL_HOR >= 7.25]),
+  "Sans la valeur 99 $"                    = sens_fun(df$SAL_HOR[df$SAL_HOR < 99]),
+  "Sans aucune observation suspecte"       = sens_fun(df$SAL_HOR[!df$suspect]))
+sens <- data.frame(Population = rownames(sens), sens, check.names = FALSE)
+tab(sens, digits = 2, size = 8.5)
+```
+
+Aucun salaire n’est manquant ou nul. La population analysée pour SAL_HOR comprend donc les 599 individus. Le tableau 6 compare cette population à d’autres choix possibles :
+
+-   La **médiane** (15 \$/h) et les quartiles ne bougent presque pas, quelle que soit la population. 
+
+-   La **moyenne** et **l’écart-type** varient davantage. Retirer les salaires sous le minimum fait monter la moyenne, et retirer la valeur 99 \$ la fait baisser. Les conclusions qui reposent sur la médiane sont donc robustes à ces choix. Celles qui reposent sur la moyenne y sont plus sensibles. On conserve tous les salaires et on privilégie les indicateurs robustes.
+
+## Description de la population
+
+### Effectifs et fréquences
+
+```{r}
+#| label: tbl-freq
+#| tbl-cap: "Effectifs et fréquences des variables qualitatives (n = 599 individus)"
+lib <- list(SEXE = c(F = "Femme", M = "Homme"),
+            REGION = c(NE = "Nord-Est", NW = "Mid-Ouest (codé NW)", S = "Sud", W = "Ouest"),
+            STAT_MARI = c(C = "Célibataire", M = "Marié(e)", D = "Divorcé(e)",
+                          S = "Séparé(e)", V = "Veuf(ve)"),
+            SYNDICAT = c(non = "Non syndiqué", oui = "Syndiqué"),
+            CATEGORIE = setNames(lib_cat, 1:10))
+freq <- do.call(rbind, lapply(names(lib), \(v) {
+  t <- table(df[[v]])
+  data.frame(Variable = v, Modalité = lib[[v]][names(t)],
+             Effectif = as.vector(t), `Fréquence (%)` = 100 * as.vector(prop.table(t)),
+             check.names = FALSE)
+}))
+tab(freq, size = 7, longtable = FALSE) |>
+  collapse_rows(columns = 1, latex_hline = "major", valign = "top")
+```
+
+Les fréquences du @tbl-freq sont calculées avec `prop.table(table(x))`. Les principaux constats sont :
+
+-   L'échantillon est presque **paritaire** (`r pct(mean(df$SEXE == "F"))` de femmes).
+-   Plus de la moitié des individus sont **mariés** (`r pct(mean(df$STAT_MARI == "M"))`) et **`r pct(mean(df$SYNDICAT == "oui"))`** des individus sont syndiqués.
+-   Les professions libérales (`r pct(mean(df$CATEGORIE == 2))`) et les services (`r pct(mean(df$CATEGORIE == 3))`) dominent.
+
+### Représentations graphiques
+
+```{r}
+#| label: fig-barres
+#| fig-cap: "Répartition des individus par catégorie professionnelle et par statut marital (pourcentages, n = 599)"
+#| fig-width: 8
+#| fig-height: 3.4
+style(mfrow = c(1, 2), mar = c(3.5, 8.5, 1.5, 1))
+p_cat <- sort(100 * prop.table(table(factor(df$CATEGORIE, labels = lib_cat))))
+b <- barplot(p_cat, horiz = TRUE, col = col1, border = NA, xlim = c(0, 26),
+             xlab = "% des individus", main = "Catégorie professionnelle", cex.names = 0.8)
+text(p_cat, b, f(p_cat), pos = 4, cex = 0.7, col = "#444444")
+par(mar = c(3.5, 6.5, 1.5, 1))
+p_mar <- sort(100 * prop.table(table(factor(df$STAT_MARI, labels = lib$STAT_MARI))))
+b <- barplot(p_mar, horiz = TRUE, col = col1, border = NA, xlim = c(0, 65),
+             xlab = "% des individus", main = "Statut marital", cex.names = 0.8)
+text(p_mar, b, f(p_mar), pos = 4, cex = 0.7, col = "#444444")
+```
+
+Pour ces variables qualitatives nominales, on retient des **diagrammes en barres horizontales triés** (@fig-barres), pour trois raisons :
+
+-   L'œil compare des **longueurs sur une échelle commune** plus précisément que des angles ou des surfaces.
+-   L'orientation horizontale laisse la place d'écrire les **libellés en entier**.
+-   Le **tri par fréquence** fait ressortir immédiatement l'ordre des catégories. Ce tri est permis parce que les modalités n'ont pas d'ordre propre.
+
+Les mêmes représentations pour le sexe, la région et l'appartenance syndicale figurent en annexe (@fig-barres-annexe).
+
+### Niveaux d'études
+
+```{r}
+#| label: fig-etudes
+#| fig-cap: "Répartition des niveaux d'études : codes d'origine (gauche) et regroupement en cinq niveaux (droite), effectifs, n = 599"
+#| fig-width: 8
+#| fig-height: 3
+df$NIV_GR <- cut(as.integer(as.character(df$NIV_ETUDES)),
+                 breaks = c(31, 38, 39, 42, 43, 46),
+                 labels = c("Sans diplôme second.", "Diplôme secondaire",
+                            "Postsec. sans bachelor", "Bachelor", "Master et plus"),
+                 ordered_result = TRUE)
+style(mfrow = c(1, 2), mar = c(3.5, 3.5, 1.5, 0.5))
+barplot(table(df$NIV_ETUDES), col = col1, border = NA, ylab = "Effectif",
+        xlab = "Code NIV_ETUDES", main = "Codes d'origine (32 à 46)", cex.names = 0.7)
+par(mar = c(3.5, 10, 1.5, 2.5))
+t_gr <- table(df$NIV_GR)
+b <- barplot(rev(t_gr), horiz = TRUE, col = col1, border = NA, xlim = c(0, 320),
+             xlab = "Effectif", main = "Regroupement en 5 niveaux", cex.names = 0.75)
+text(rev(t_gr), b, paste0(rev(t_gr), " (", f(100 * rev(prop.table(t_gr))), " %)"),
+     pos = 4, cex = 0.7, col = "#444444", xpd = NA)
+```
+
+Avec les codes d'origine (@fig-etudes, à gauche), la distribution est très concentrée :
+
+-   **`r sum(df$NIV_ETUDES == 39)` individus (`r pct(mean(df$NIV_ETUDES == 39))`) sont diplômés du secondaire** (code 39), et `r sum(df$NIV_ETUDES == 40)` ont suivi des études universitaires sans obtenir de diplôme (code 40).
+-   Les codes 32 à 38 et 45 à 46 comptent chacun moins de 10 individus.
+
+Avec 15 modalités dont la plupart ont un effectif très faible, aucune comparaison fiable n'est possible. On regroupe donc les codes en **cinq niveaux**, en suivant les seuils de diplôme :
+
+-   **32–38** : sans diplôme du secondaire. Ces codes décrivent des scolarités interrompues, et aucun ne dépasse 9 individus.
+-   **39** : diplôme du secondaire. Ce code est conservé seul, car il correspond au premier diplôme et c'est la modalité la plus fréquente.
+-   **40–42** : études postsecondaires sans bachelor.
+-   **43** : bachelor.
+-   **44–46** : master, diplôme d'école spécifique et doctorat. Ces trois codes sont réunis parce que les niveaux 45 et 46 ne comptent que 4 et 5 individus, et qu'ils se situent tous au-delà du bachelor dans la hiérarchie de la CPS.
+
+Ce découpage précise celui du sujet, qui réunit les codes 32 à 39 en « primaire/secondaire ». Il distingue en plus les personnes qui ont obtenu leur diplôme de celles qui n'en ont pas, ce qui est pertinent pour étudier les salaires.
+
+### Structure des catégories 1, 2 et 5 selon le sexe et le niveau d'études
+
+```{r}
+#| label: tbl-cat-ligne
+#| tbl-cap: "Composition des catégories 1, 2 et 5 : pourcentages en ligne"
+s <- droplevels(subset(df, CATEGORIE %in% c(1, 2, 5)))
+s$CAT <- factor(s$CATEGORIE, labels = lib_cat[c(1, 2, 5)])
+ps <- 100 * prop.table(table(s$CAT, s$SEXE), margin = 1)
+pn <- 100 * prop.table(table(s$CAT, s$NIV_GR), margin = 1)
+ligne <- data.frame(Catégorie = levels(s$CAT), n = as.vector(table(s$CAT)),
+                    `% F` = ps[, "F"], `% M` = ps[, "M"],
+                    unclass(pn), check.names = FALSE)
+names(ligne)[5:9] <- c("Sans dipl.", "Dipl. second.", "Postsec.", "Bachelor", "Master+")
+tab(ligne, size = 8) |>
+  add_header_above(c(" " = 2, "Sexe (%)" = 2, "Niveau d'études (%)" = 5))
+```
+
+```{r}
+#| label: tbl-cat-colonne
+#| tbl-cap: "Répartition de chaque sexe entre les catégories 1, 2 et 5 : effectifs et pourcentages en colonne"
+ts <- table(s$CAT, s$SEXE)
+pc <- 100 * prop.table(ts, margin = 2)
+colonne <- data.frame(Catégorie = c(levels(s$CAT), "Total"),
+                      `Femmes (n)` = c(ts[, "F"], sum(ts[, "F"])),
+                      `Femmes (%)` = c(pc[, "F"], 100),
+                      `Hommes (n)` = c(ts[, "M"], sum(ts[, "M"])),
+                      `Hommes (%)` = c(pc[, "M"], 100), check.names = FALSE)
+tab(colonne, size = 8.5) |> row_spec(3, hline_after = TRUE)
+nF <- sum(ts[, "F"]); nM <- sum(ts[, "M"])
+```
+
+Les catégories 1, 2 et 5 regroupent **`r nrow(s)` individus**. Les pourcentages conditionnels sont calculés avec `prop.table(table, margin = ...)`, et le choix de `margin` détermine le dénominateur
+
+Les trois catégories ont des structures très différentes :
+
+-   La **catégorie 5 (bureau, administration)** compte **`r f(ps[3, "F"])` % de femmes**, contre 50 % dans la catégorie 1. Seuls `r f(pn[3, 4] + pn[3, 5])` % de ses membres ont au moins un bachelor.
+-   La **catégorie 2 (profession libérale)** est la plus diplômée : `r f(pn[2, 4] + pn[2, 5])` % ont au moins un bachelor, et `r f(pn[2, 5])` % au moins un master.
+-   La **catégorie 1** occupe une position intermédiaire (`r f(pn[1, 4] + pn[1, 5])` % ont au moins un bachelor).
+
+## Distributions et indicateurs
+
+### Indicateurs des variables quantitatives
+
+```{r}
+#| label: tbl-indic
+#| tbl-cap: "Indicateurs descriptifs des variables quantitatives"
+indic <- function(x) c(`n valide` = sum(!is.na(x)), Moyenne = mean(x), Médiane = median(x),
+                       `Écart-type` = sd(x), Q1 = unname(quantile(x, .25)),
+                       Q3 = unname(quantile(x, .75)), Min = min(x), Max = max(x))
+quanti <- c(AGE = "AGE (années)", SAL_HOR = "SAL_HOR ($/h)",
+            NB_PERS = "NB_PERS (personnes)", NB_ENF = "NB_ENF (enfants)")
+ind <- t(sapply(df[names(quanti)], indic))
+ind <- data.frame(Variable = quanti, ind, check.names = FALSE)
+tab(ind, digits = 2, size = 8.5)
+x <- df$SAL_HOR
+```
+
+Le @tbl-indic est calculé avec `mean()`, `median()`, `sd()` et `quantile()`. On présente à la fois des indicateurs **de position** (moyenne, médiane, quartiles) et **de dispersion** (écart-type, étendue). La médiane et les quartiles sont retenus parce qu'ils résistent aux valeurs extrêmes, et `SAL_HOR` est très asymétrique. L'âge est réparti de façon assez symétrique : la moyenne (`r f(mean(df$AGE))` ans) est presque égale à la médiane (`r median(df$AGE)` ans).
+
+### Forme de la distribution des salaires horaires
+
+```{r}
+#| label: fig-salaire
+#| fig-cap: "Distribution du salaire horaire : histogramme en densité (classes de 5 $) et boîte à moustaches (n = 599)"
+#| fig-width: 8
+#| fig-height: 3.3
+skew <- mean((x - mean(x))^3) / mean((x - mean(x))^2)^1.5
+style(mfrow = c(1, 2), mar = c(3.5, 3.8, 1.5, 0.5))
+hist(x, breaks = seq(0, 100, 5), freq = FALSE, col = col1, border = "white",
+     xlab = "Salaire horaire ($/h)", ylab = "Densité", main = "Histogramme")
+abline(v = c(median(x), mean(x)), lty = c(1, 2), col = "#222222")
+legend("topright", c("Médiane", "Moyenne"), lty = c(1, 2), bty = "n", cex = 0.75)
+boxplot(x, horizontal = TRUE, col = "#cde2fb", border = col1, outcol = col1,
+        pch = 16, cex = 0.6, xlab = "Salaire horaire ($/h)", main = "Boîte à moustaches")
+```
+
+La distribution des salaires horaires (@fig-salaire) est **fortement asymétrique à droite**. La moyenne (`r f(mean(x), 2)` \$/h) est supérieure à la médiane (`r f(median(x), 2)` \$/h).
+
+-   La moitié centrale des salaires est comprise entre `r f(quantile(x, .25), 2)` et `r f(quantile(x, .75), 2)` \$/h.
+-   **Une longue queue** s'étire jusqu'à 99 \$/h.
+-   **La dispersion est forte** : l'écart-type (`r f(sd(x), 2)` \$/h) représente `r round(100 * sd(x) / mean(x))` % de la moyenne.
+
+### Effet du découpage en classes
+
+```{r}
+#| label: fig-classes
+#| fig-cap: "Histogrammes du salaire horaire avec deux découpages : classes de 20 $ (gauche) et de 1 $ (droite), effectifs, n = 599"
+#| fig-width: 8
+#| fig-height: 3
+style(mfrow = c(1, 2), mar = c(3.5, 3.8, 1.5, 0.5))
+hist(x, breaks = seq(0, 100, 20), col = col1, border = "white",
+     xlab = "Salaire horaire ($/h)", ylab = "Effectif", main = "5 classes de 20 $")
+hist(x, breaks = seq(0, 100, 1), col = col1, border = "white",
+     xlab = "Salaire horaire ($/h)", ylab = "Effectif", main = "100 classes de 1 $")
+```
+
+Le choix des classes change la lecture de la distribution (@fig-classes) :
+
+-   **Avec des classes de 20 \$**, presque toute la masse tombe dans les deux premières classes. On ne voit plus le pic autour de 10 à 15 \$/h, ni la limite basse liée au salaire minimum.
+-   **Avec des classes de 1 \$**, l'histogramme devient irrégulier et montre surtout des pics sur les **valeurs rondes** (10, 12, 15, 20 \$/h) : les personnes interrogées arrondissent leur salaire. Ces pics peuvent passer à tort pour une structure réelle.
+
+Un découpage intermédiaire, comme les classes de 5 \$ de la @fig-salaire, montre la forme générale sans ce bruit. Le découpage doit donc être fixé et justifié **avant** l'interprétation, et le même découpage doit être utilisé pour comparer des groupes.
+
+```{r}
+#| include: false
+#| label: iqr
+q1 <- unname(quantile(x, .25)); q3 <- unname(quantile(x, .75)); iqr <- IQR(x)
+borne_h <- q3 + 1.5 * iqr; borne_b <- q1 - 1.5 * iqr
+out <- x[x > borne_h | x < borne_b]
+```
+
+### Fonction de répartition empirique
+
+```{r}
+#| label: fig-ecdf
+#| fig-cap: "Fonction de répartition empirique du salaire horaire (n = 599), avec lecture de la médiane et de la proportion de salaires inférieurs ou égaux à 20 $/h"
+#| fig-width: 6.5
+#| fig-height: 3
+Fn <- ecdf(x)
+style(mar = c(3.5, 3.8, 0.8, 0.5))
+plot(Fn, verticals = TRUE, do.points = FALSE, col = col1, lwd = 2, main = "",
+     xlab = "Salaire horaire ($/h)", ylab = "Proportion cumulée F(x)", xlim = c(0, 100))
+abline(h = c(0, 1), col = "#dddddd")
+segments(c(0, median(x)), c(0.5, 0), c(median(x), median(x)), c(0.5, 0.5), lty = 2, col = col2)
+segments(c(0, 20), c(Fn(20), 0), c(20, 20), c(Fn(20), Fn(20)), lty = 3, col = col2, lwd = 1.5)
+text(22, Fn(20) - 0.06, paste0("F(20) = ", f(Fn(20), 2)), pos = 4, cex = 0.75, col = "#444444")
+text(median(x) + 2, 0.44, "médiane = 15 $/h", pos = 4, cex = 0.75, col = "#444444")
+```
+
+La fonction de répartition empirique (`ecdf()`, @fig-ecdf) indique, pour chaque montant x, la proportion d'individus dont le salaire est inférieur ou égal à x. On peut y lire deux résultats :
+
+-   **à l'ordonnée 0,5**, on retrouve la **médiane de 15 \$/h** ;
+-   **à l'abscisse 20 \$/h**, on lit F(20) = `r f(Fn(20), 2)` : **`r pct(Fn(20), 0)` des individus gagnent au plus 20 \$/h**.
+
+La courbe monte très vite entre 7 et 25 \$/h, là où se concentrent les salaires, puis s'aplatit à droite. C'est la longue queue de distribution déjà observée. On voit aussi de petites marches verticales aux valeurs rondes (10, 15, 20 \$/h). Enfin, F(7,25) = `r f(Fn(7.25), 3)` : `r pct(Fn(7.25))` des individus gagnent au plus le salaire minimum fédéral.
+
+### Variance descriptive et variance corrigée
+
+La **variance descriptive** $s^2_n = \frac{1}{n}\sum_{i=1}^n (x_i - \bar{x})^2$ mesure la dispersion des **seules données observées**. La **variance corrigée** $s^2_{n-1} = \frac{1}{n-1}\sum_{i=1}^n (x_i - \bar{x})^2$ estime **sans biais** la variance de la population dont l'échantillon est tiré. On divise par $n - 1$ parce qu'on mesure les écarts à $\bar{x}$, elle-même calculée sur les données : ces écarts sont en moyenne un peu plus petits que les écarts à la vraie moyenne.
+
+**La fonction `var()` de R utilise le dénominateur** $n - 1$, ce qui exige au moins deux observations valides. La fonction `sd()` en est la racine carrée. Pour `SAL_HOR`, `var()` donne `r f(var(x), 2)` (\$/h)², contre `r f(var(x) * (n - 1) / n, 2)` (\$/h)² avec le dénominateur $n$. Avec n = `r n`, l'écart est négligeable, mais il devient sensible pour les petits groupes, par exemple les `r sum(df$STAT_MARI == "V")` veufs.
+
+## Comparer et interpréter
+
+### Salaires des catégories 1, 2 et 5
+
+```{r}
+#| label: tbl-cat-sal
+#| tbl-cap: "Salaire horaire ($/h) selon la catégorie professionnelle (catégories 1, 2 et 5)"
+resume <- function(v) c(n = length(v), Moyenne = mean(v), Médiane = median(v),
+                        `Écart-type` = sd(v), Q1 = unname(quantile(v, .25)),
+                        Q3 = unname(quantile(v, .75)), IQR = IQR(v))
+cs <- do.call(rbind, tapply(s$SAL_HOR, s$CAT, resume))
+cs <- data.frame(Catégorie = rownames(cs), cs, check.names = FALSE)
+tab(cs, digits = 2, size = 8.5)
+```
+
+```{r}
+#| label: fig-cat-sal
+#| fig-cap: "Salaire horaire selon la catégorie professionnelle (catégories 1, 2 et 5 ; n = 273)"
+#| fig-width: 6.5
+#| fig-height: 3
+style(mar = c(3.5, 9, 0.8, 0.5))
+boxplot(SAL_HOR ~ CAT, data = s, horizontal = TRUE, col = c(col1, col2, col3),
+        border = "#333333", pch = 16, cex = 0.5, ylab = "", xlab = "Salaire horaire ($/h)",
+        names = paste0(levels(s$CAT), "\n(n = ", table(s$CAT), ")"), cex.axis = 0.75)
+```
+
+Le @tbl-cat-sal et la @fig-cat-sal comparent trois catégories :
+
+-   **Catégories 1 (gestion, finance) et 2 (profession libérale)** : elles ont la même médiane (`r f(cs$Médiane[1], 0)` \$/h) le même troisième quartile (30 \$/h) et un premier quartile proche (`r f(cs$Q1[1], 2)` et `r f(cs$Q1[2], 2)` \$/h). Leur dispersion est forte (IQR d'environ 15 \$/h), et leur moyenne, bien au-dessus de la médiane, montre l'influence de quelques salaires très élevés (jusqu'à 99 \$/h).
+-   **Catégorie 5 (bureau, administration)** : la médiane est plus basse (`r f(cs$Médiane[3], 0)` \$/h) et la dispersion beaucoup plus faible (IQR = `r f(cs$IQR[3], 0)` \$/h, écart-type = `r f(cs[3, "Écart-type"], 1)` \$/h). Les salaires y sont homogènes, et la moyenne est proche de la médiane.
+
+La différence porte donc à la fois sur le **centre** (environ 6 \$/h d'écart de médiane) et sur la **dispersion**, puisque l'IQR des catégories 1 et 2 est environ 2,5 fois celui de la catégorie 5.
+
+### Salaires selon le sexe, globalement puis par catégorie
+
+```{r}
+#| label: tbl-sexe
+#| tbl-cap: "Salaire horaire médian et moyen ($/h) selon le sexe, ensemble de l'échantillon puis à l'intérieur des catégories 1, 2 et 5"
+sx <- function(d, nom) {
+  m <- tapply(d$SAL_HOR, d$SEXE, median); a <- tapply(d$SAL_HOR, d$SEXE, mean)
+  k <- table(d$SEXE)
+  data.frame(Population = nom, `n F` = k[["F"]], `n M` = k[["M"]],
+             `Médiane F` = m[["F"]], `Médiane M` = m[["M"]], `Écart médianes (M − F)` = m[["M"]] - m[["F"]],
+             `Moyenne F` = a[["F"]], `Moyenne M` = a[["M"]], check.names = FALSE)
+}
+tsx <- rbind(sx(df, "Ensemble (n = 599)"),
+             do.call(rbind, lapply(levels(s$CAT), \(k) sx(s[s$CAT == k, ], k))))
+tab(tsx, digits = 2, size = 8) |> row_spec(1, hline_after = TRUE)
+pF125 <- mean(df$CATEGORIE[df$SEXE == "F"] %in% c(1, 2, 5))
+pM125 <- mean(df$CATEGORIE[df$SEXE == "M"] %in% c(1, 2, 5))
+pM710 <- mean(df$CATEGORIE[df$SEXE == "M"] %in% 7:10)
+```
+
+Sur l'**ensemble de l'échantillon** (@tbl-sexe), les hommes gagnent davantage que les femmes. Leur médiane dépasse celle des femmes de `r f(tsx[1, 6], 2)` \$/h, et leur moyenne de `r f(tsx[1, 8] - tsx[1, 7], 2)` \$/h.
+
+**Les conclusions changent à l'intérieur des catégories** :
+
+-   **En profession libérale (catégorie 2)**, l'écart de médiane est **plus grand** (`r f(tsx[3, 6], 1)` \$/h) qu'au niveau global.
+-   **En gestion/finance (catégorie 1)**, il est du même ordre (`r f(tsx[2, 6], 0)` \$/h). Il repose toutefois sur seulement 23 + 23 individus.
+-   **En bureau/administration (catégorie 5)**, l'écart **s'inverse** : la médiane des femmes dépasse celle des hommes de `r f(-tsx[4, 6], 2)` \$/h. Seuls 22 hommes sont concernés.
+
+L'écart global n'est donc pas la simple moyenne des écarts internes. Il dépend aussi de la **répartition des sexes entre professions** (effet de structure). En effet, `r pct(pF125)` des femmes travaillent dans les catégories 1, 2 et 5, contre `r pct(pM125)` des hommes. À l'inverse, `r pct(pM710)` des hommes travaillent dans les catégories 7 à 10 (construction, maintenance, production, transport), où l'on ne compte que `r sum(df$SEXE == "F" & df$CATEGORIE %in% 7:10)` femmes. Comparer à profession égale ne donne pas la même image que la comparaison globale, et les petits effectifs par cellule appellent à la prudence.
+
+### Niveau d'études et salaire horaire
+
+```{r}
+#| label: fig-etudes-sal
+#| fig-cap: "Salaire horaire selon le niveau d'études regroupé (n = 599)"
+#| fig-width: 7
+#| fig-height: 3.2
+med_niv <- tapply(df$SAL_HOR, df$NIV_GR, median)
+rho <- cor(as.integer(as.character(df$NIV_ETUDES)), df$SAL_HOR, method = "spearman")
+style(mar = c(3.5, 10.5, 0.8, 0.5))
+boxplot(SAL_HOR ~ NIV_GR, data = df, horizontal = TRUE, col = col3,
+        border = col1, pch = 16, cex = 0.5, ylab = "", xlab = "Salaire horaire ($/h)",
+        names = paste0(levels(df$NIV_GR), " (", table(df$NIV_GR), ")"), cex.axis = 0.75)
+```
+
+Le salaire médian **augmente à chaque niveau de diplôme** (@fig-etudes-sal) :
+
+Le saut le plus net se situe au **bachelor**. La dispersion augmente aussi avec le diplôme. Le coefficient de corrélation de rang de Spearman entre le code d'études et le salaire vaut ρ = `r f(rho, 2)`. On utilise Spearman plutôt que Pearson parce que `NIV_ETUDES` est ordinale. Cette valeur traduit une association positive mais modérée : les distributions des différents niveaux se chevauchent largement.
+
+Ce résultat **ne permet pas de conclure à un effet causal du diplôme**. Le niveau d'études est lié à d'autres facteurs qui influencent aussi le salaire : la profession exercée, l'âge et l'expérience, l'origine sociale, les aptitudes individuelles, la région. Les personnes diplômées ne sont pas comparables, sur tout le reste, à celles qui ne le sont pas. L'écart observé mélange donc l'effet propre du diplôme et l'effet de ces facteurs. Seul un dispositif adapté (un modèle avec variables de contrôle, une expérience naturelle) permettrait de les séparer.
+
+### Âge et salaire horaire
+
+```{r}
+#| label: fig-age
+#| fig-cap: "Salaire horaire selon l'âge (n = 599), avec un ajustement polynomial de degré 2"
+#| fig-width: 6.5
+#| fig-height: 3
+med_age <- tapply(df$SAL_HOR, cut(df$AGE, c(15, 24, 34, 44, 54, 64, 80)), median)
+mod_age <- lm(SAL_HOR ~ AGE + I(AGE^2), data = df)
+age_max <- -coef(mod_age)[2] / (2 * coef(mod_age)[3])
+ages    <- 16:80
+style(mar = c(3.5, 3.8, 0.8, 0.5))
+plot(jitter(df$AGE, 0.6), df$SAL_HOR, pch = 16, cex = 0.55, col = adjustcolor(col1, 0.45),
+     xlab = "Âge (années)", ylab = "Salaire horaire ($/h)")
+lines(ages, predict(mod_age, data.frame(AGE = ages)), col = col2, lwd = 2.5)
+legend("topleft", "Polynôme de degré 2", col = col2, lwd = 2.5, bty = "n", cex = 0.75)
+```
+
+Le nuage de points (@fig-age) est accompagné d'un **ajustement polynomial de degré 2** (`lm(SAL_HOR ~ AGE + I(AGE^2))`). On choisit un polynôme plutôt qu'une droite parce que le nuage suggère une relation non monotone : le salaire augmente puis diminue avec l'âge.
+
+-   Le salaire **augmente avec l'âge, puis diminue**. Le polynôme atteint son maximum vers **`r round(age_max)` ans**. Les médianes par tranche d'âge confirment ce profil : `r f(med_age[1], 0)` \$/h chez les 16–24 ans, `r f(med_age[5], 0)` \$/h chez les 55–64 ans, puis `r f(med_age[6], 0)` \$/h après 64 ans.
+-   Le coefficient de détermination est faible (R² = `r f(summary(mod_age)$r.squared, 2)`) : l'âge seul explique très peu les écarts de salaire, et la dispersion est très forte à chaque âge.
+-   La corrélation linéaire de Pearson vaut r = `r f(cor(df$AGE, df$SAL_HOR), 2)`. Elle sous-estime le lien entre les deux variables, puisque la relation n'est pas linéaire.
+
+Cette interprétation a plusieurs **limites** :
+
+-   **Ce sont des données transversales.** On compare des individus de générations différentes en 2012, et non une même personne qui vieillit : la courbe mélange l'effet de l'âge et l'effet de génération.
+-   **Les plus de 64 ans sont peu nombreux** (`r sum(df$AGE > 64)` individus) et sélectionnés : ce sont ceux qui travaillent encore.
+-   **L'âge est corrélé à d'autres facteurs** du salaire (expérience, profession, diplôme).
+-   **Les salaires extrêmes écrasent l'échelle verticale** et peuvent influencer l'ajustement polynomial, qui est sensible aux valeurs atypiques.
+
+### Syndicalisation selon la catégorie professionnelle
+
+```{r}
+#| label: tbl-synd
+#| tbl-cap: "Taux de syndicalisation et salaire horaire médian ($/h) selon la catégorie professionnelle (comparaison des salaires seulement si au moins 10 syndiqués)"
+sy <- do.call(rbind, lapply(levels(df$CATEGORIE), \(k) {
+  d <- df[df$CATEGORIE == k, ]; ns <- sum(d$SYNDICAT == "oui")
+  data.frame(Catégorie = lib_cat[as.integer(k)], n = nrow(d), Syndiqués = ns,
+             `% syndiqués` = 100 * ns / nrow(d),
+             `Médiane syndiqués` = if (ns >= 10) median(d$SAL_HOR[d$SYNDICAT == "oui"]) else NA,
+             `Médiane non synd.` = if (ns >= 10) median(d$SAL_HOR[d$SYNDICAT == "non"]) else NA,
+             check.names = FALSE)
+}))
+mg <- tapply(df$SAL_HOR, df$SYNDICAT, median)
+sy <- rbind(sy, data.frame(Catégorie = "Ensemble", n = n, Syndiqués = sum(df$SYNDICAT == "oui"),
+                           `% syndiqués` = 100 * mean(df$SYNDICAT == "oui"),
+                           `Médiane syndiqués` = mg[["oui"]], `Médiane non synd.` = mg[["non"]],
+                           check.names = FALSE))
+options(knitr.kable.NA = "–")
+tab(sy, digits = 1, size = 8) |> row_spec(10, hline_after = TRUE)
+```
+
+Le taux de syndicalisation varie fortement selon la catégorie (@tbl-synd) :
+
+-   il atteint `r f(sy[7, 4])` % dans la **construction** (catégorie 7), et environ 25 % dans la maintenance (8) et les professions libérales (2) ;
+-   il ne dépasse pas `r f(sy[4, 4])` % dans la vente et il est nul dans l'agriculture.
+
+Sur l'ensemble de l'échantillon, la médiane des syndiqués dépasse celle des non-syndiqués de `r f(mg[["oui"]] - mg[["non"]], 0)` \$/h (`r f(mg[["oui"]], 0)` contre `r f(mg[["non"]], 0)` \$/h).
+
+### Constats et limites
+
+**Trois constats :**
+
+1.  Le salaire horaire est **très inégalement réparti** : médiane de 15 \$/h, mais une longue queue de hauts salaires.
+2.  Le **diplôme** est fortement associé au salaire : la médiane double environ entre les niveaux extrêmes.
+3.  L'**écart entre hommes et femmes** dépend de la profession et peut s'inverser.
+
+**Deux limites :**
+
+1.  **Représentativité** : un seul mois d'enquête, un échantillon non pondéré, uniquement des personnes en emploi, et des groupes parfois avec peu d'individus.
+2.  **Variables manquantes et données anciennes** : ni temps de travail, ni ancienneté, ni secteur : les niveaux de 2012 ne décrivent pas la situation actuelle.
+
+\newpage
+
+## Recul critique
+
+```{r}
+#| label: rev
+t_rev <- table(df$REV_FOYER); cum <- cumsum(t_rev) / n
+cl_med <- names(which(cum >= 0.5)[1])
+bornes <- c("< 5 000", "5 000–7 500", "7 500–10 000", "10 000–12 500", "12 500–14 500 (?)",
+            "15 000–20 000", "20 000–25 000", "25 000–30 000", "30 000–35 000", "35 000–40 000",
+            "40 000–50 000", "50 000–60 000", "60 000–75 000", "75 000–100 000",
+            "100 000–150 000", ">= 150 000")
+```
+
+Un écart de salaire entre deux groupes est une association : les groupes diffèrent aussi par la profession, l'expérience ou le temps de travail. Pour parler de discrimination, il faudrait montrer qu'un écart subsiste **à caractéristiques égales**. Deux variables manquantes changeraient les comparaisons : le **temps de travail** (le temps partiel, plus fréquent chez les femmes, est souvent moins payé à l'heure) et l'**expérience professionnelle**.
+
+`REV_FOYER` permet de décrire la répartition par tranche, de calculer des fréquences cumulées et de trouver la **classe médiane** (classe `r cl_med`, soit `r bornes[as.integer(cl_med)]` \$). Elle ne permet pas de calculer exactement la moyenne ou la variance :
+
+-   on ignore la position du revenu à l'intérieur de sa classe ;
+-   les **classes extrêmes sont ouvertes** (« moins de 5 000 » et « 150 000 ou plus », qui regroupe `r pct(t_rev[16] / n)` des foyers) ;
+-   les classes n'ont pas la même largeur (de 2 500 à 50 000 \$).
+
+Enfin, c'est un revenu du **foyer**, qui ne se compare pas directement au salaire horaire individuel.
+
+```{r}
+#| label: bls
+part_min <- mean(df$SAL_HOR <= 7.25)
+```
+
+**Ouverture.** Selon le Bureau of Labor Statistics, la part des salariés payés à l'heure gagnant au plus le minimum fédéral (7,25 \$/h) est passée de **4,7 % en 2012** à **1,0 % en 2024**. Notre échantillon donne `r pct(part_min)`, un ordre de grandeur cohérent avec 2012. Les deux chiffres ne sont pas strictement comparables (champ, période, pondération différents) : ils se comparent en ordre de grandeur, sans être combinés dans un même calcul.
+
+# Régression sur données réelles {#sec-partie2}
+
+## Données et forme de la relation
+
+```{r}
+#| label: boston
+library(MASS)
+data("Boston")
+X <- Boston$lstat          # % de la population à faible statut socio-économique
+Y <- Boston$medv           # valeur médiane des logements (milliers de dollars de 1970)
+nB <- length(X)
+modele <- lm(medv ~ lstat, data = Boston)
+```
+
+Le jeu `Boston` décrit **`r nB` secteurs** de l'agglomération de Boston en 1970, l'unité statistique est le **secteur**. On étudie :
+
+-   **X = `lstat`** : pourcentage de la population à faible statut socio-économique ;
+-   **Y = `medv`** : valeur médiane des logements, en **milliers de dollars de 1970**.
+
+Limites : `medv` est **plafonnée à 50** (`r sum(Y == 50)` secteurs), les données sont anciennes et agrégées par secteur, et le jeu complet contient une variable construite sur l'origine ethnique, aujourd'hui jugée problématique (non utilisée ici).
+
+```{r}
+#| label: fig-droite
+#| fig-cap: "Valeur médiane des logements selon le pourcentage de population à faible statut, et droite des moindres carrés (506 secteurs, 1970)"
+#| fig-width: 6.5
+#| fig-height: 2.8
+style(mar = c(3.5, 3.8, 0.8, 0.5))
+plot(X, Y, pch = 16, cex = 0.6, col = adjustcolor(col1, 0.5), xlim = c(0, 40), ylim = c(0, 50),
+     xlab = "lstat (% de population à faible statut)", ylab = "medv (milliers de $)")
+abline(modele, col = col2, lwd = 2.5)
+```
+
+Le nuage de points (@fig-droite) montre une **relation décroissante et forte**, mais **non linéaire** : la valeur des logements chute vite quand `lstat` passe de 0 à 10 %, puis la baisse ralentit au-delà de 20 %.
+
+## Modèle linéaire
+
+```{r}
+#| label: tbl-coef
+#| tbl-cap: "Coefficients de la droite des moindres carrés : formules du cours et lm()"
+b1 <- sum((X - mean(X)) * (Y - mean(Y))) / sum((X - mean(X))^2)
+b0 <- mean(Y) - b1 * mean(X)
+coefs <- data.frame(
+  Coefficient = c("Ordonnée à l'origine b0", "Pente b1"),
+  `Formules du cours` = c(b0, b1),
+  `lm()` = unname(coef(modele)),
+  check.names = FALSE)
+tab(coefs, digits = 4, size = 9)
+```
+
+Les formules du cours et `lm()` donnent **les mêmes coefficients** (@tbl-coef) : $\widehat{\text{medv}} = `r f(b0, 2)` - `r f(-b1, 3)` \times \text{lstat}$.
+
+-   **Pente** : un point de `lstat` en plus est associé à une valeur médiane plus basse de **`r f(-b1, 2)` millier de dollars** en moyenne.
+-   **Ordonnée à l'origine** : `r f(b0, 2)` correspond à `lstat` = 0 %, valeur jamais observée : c'est une extrapolation.
+
+```{r}
+#| label: cor-r2
+r  <- cor(X, Y)
+R2 <- summary(modele)$r.squared
+ct <- cor.test(X, Y, method = "pearson")
+```
+
+**Corrélation et R².** La corrélation vaut **r = `r f(r, 3)`** (liaison linéaire négative et forte) et **R² = `r f(R2, 3)`** : le modèle explique `r pct(R2, 0)` de la variance de `medv` (en régression simple, R² = r²).
+
+**Test de Pearson** ($H_0 : \rho = 0$ contre $H_1 : \rho \neq 0$, seuil 5 %) : t = `r f(ct$statistic, 2)` et p-valeur \< $2{,}2 \times 10^{-16}$. On **rejette** $H_0$ : la liaison linéaire est significative (intervalle de confiance à 95 % de ρ : `r f(ct$conf.int[1], 3)` à `r f(ct$conf.int[2], 3)`).
+
+Ce test ne dit rien de la causalité : les secteurs défavorisés diffèrent aussi par l'ancienneté des logements, la distance au centre ou la pollution, et les ménages s'installent là où leurs revenus leur permettent de se loger.
+
+```{r}
+#| label: calc-ajustees
+aj <- fitted(modele)
+ex <- c(1, 50, 142, 162, 375)
+```
+
+**Valeurs ajustées.** Les valeurs prédites par la droite (`fitted()`) ont la même moyenne que Y, mais `r sum(aj < 0)` d'entre elles sont **négatives**, ce qui est impossible pour un logement, et les secteurs plafonnés à 50 sont nettement sous-estimés (@tbl-ajustees).
+
+```{r}
+#| label: tbl-ajustees
+#| tbl-cap: "Valeurs observées, ajustées et résidus du modèle linéaire pour quelques secteurs (milliers de $)"
+tab(data.frame(Secteur = ex, lstat = X[ex], `medv observée` = Y[ex],
+               `medv ajustée` = aj[ex], Résidu = Y[ex] - aj[ex], check.names = FALSE),
+    digits = 2, size = 9)
+```
+
+```{r}
+#| label: fig-residus
+#| fig-cap: "Résidus du modèle linéaire : histogramme, boîte à moustaches et résidus selon lstat avec les bornes ± 2 écarts-types (n = 506)"
+#| fig-width: 8.5
+#| fig-height: 2.7
+e  <- residuals(modele)
+se <- sd(e)
+style(mfrow = c(1, 3), mar = c(3.5, 3.8, 1.5, 0.5))
+hist(e, breaks = 25, col = col1, border = "white", main = "Histogramme",
+     xlab = "Résidu (milliers de $)", ylab = "Effectif")
+boxplot(e, col = fond, border = col1, pch = 16, cex = 0.5,
+        main = "Boîte à moustaches", ylab = "Résidu (milliers de $)")
+plot(X, e, pch = 16, cex = 0.5, col = adjustcolor(col1, 0.5), main = "Résidus selon lstat",
+     xlab = "lstat (%)", ylab = "Résidu (milliers de $)")
+abline(h = 0, col = gris)
+abline(h = c(-2, 2) * se, col = col2, lty = 2, lwd = 1.5)
+n_hors <- sum(abs(e) > 2 * se)
+moy_res <- tapply(e, cut(X, c(-Inf, 5, 10, 15, 20, 25, Inf)), mean)
+```
+
+**Résidus.** `sd(residuals(modele))` vaut `r f(se, 3)` (division par n − 1) ; `sigma(modele)` vaut `r f(sigma(modele), 3)` (division par n − 2, car deux paramètres sont estimés) : c'est l'estimation usuelle de l'écart-type des erreurs. Les graphiques (@fig-residus) montrent trois défauts :
+
+-   des résidus **asymétriques**, surtout à cause des secteurs plafonnés à 50 ;
+-   une **courbe en U** selon `lstat` : la droite ne capte pas la courbure ;
+-   une **dispersion** plus forte pour les faibles valeurs de `lstat`.
+
+En chiffres, les résidus valent en moyenne `r f(moy_res[1], 1)` pour $\text{lstat} \leq 5$, `r f(moy_res[3], 1)` entre 10 et 15 et `r f(moy_res[6], 1)` au-delà de 25 : la droite sous-estime les extrémités et surestime le centre. Enfin, **`r n_hors` résidus (`r pct(n_hors / nB)`)** sortent des bornes ± 2 écarts-types, un peu plus que les 5 % attendus si les erreurs suivaient une loi normale.
+
+```{r}
+#| label: prevision
+x0 <- 10
+p_conf <- predict(modele, data.frame(lstat = x0), interval = "confidence")
+p_pred <- predict(modele, data.frame(lstat = x0), interval = "prediction")
+```
+
+**Prévision.** Pour **lstat = 10 %**, `predict()` donne **`r f(p_pred[1], 2)` milliers de dollars** : c'est la valeur moyenne attendue pour un secteur de ce profil en 1970. Deux intervalles à 95 % complètent cette valeur :
+
+-   pour la **moyenne** des secteurs de ce profil : de `r f(p_conf[2], 1)` à `r f(p_conf[3], 1)` ;
+-   pour **un secteur particulier** : de `r f(p_pred[2], 1)` à `r f(p_pred[3], 1)`, beaucoup plus large à cause de la dispersion autour de la droite.
+
+En dehors de l'étendue observée, la prévision serait une extrapolation peu fiable : pour lstat = 38 %, la droite prévoit une valeur négative.
+
+## Régressogramme
+
+```{r}
+#| label: calc-regresso
+classes <- cut(X, breaks = c(-Inf, 5, 10, 15, 20, 25, Inf),
+               labels = c("]-inf ; 5]", "]5 ; 10]", "]10 ; 15]", "]15 ; 20]", "]20 ; 25]", "]25 ; +inf["))
+moy_y <- tapply(Y, classes, mean)
+abs_x <- tapply(X, classes, mean)        # abscisse représentative : moyenne de X dans la classe
+bornes_g <- c(min(X), 5, 10, 15, 20, 25); bornes_d <- c(5, 10, 15, 20, 25, max(X))
+```
+
+```{r}
+#| label: fig-regresso
+#| fig-cap: "Régressogramme (moyennes de medv par classe de lstat), courbe reliant les moyennes et droite de régression (n = 506)"
+#| fig-width: 6.5
+#| fig-height: 2.9
+style(mar = c(3.5, 3.8, 0.8, 0.5))
+plot(X, Y, pch = 16, cex = 0.5, col = adjustcolor(gris, 0.4),
+     xlab = "lstat (% de population à faible statut)", ylab = "medv (milliers de $)")
+segments(bornes_g, moy_y, bornes_d, moy_y, col = col1, lwd = 3)          # fonction en escalier
+lines(abs_x, moy_y, col = col3, lwd = 2, type = "b", pch = 16)            # courbe des moyennes
+abline(modele, col = col2, lwd = 2, lty = 2)
+legend("topright", c("Régressogramme", "Courbe des moyennes", "Droite de régression"),
+       col = c(col1, col3, col2), lwd = c(3, 2, 2), lty = c(1, 1, 2), bty = "n", cex = 0.75)
+```
+
+Le régressogramme (@fig-regresso) représente la moyenne de `medv` dans six classes de `lstat` par une fonction en escalier. Pour relier ces moyennes par une courbe, on place chaque point à la **moyenne de `lstat` dans la classe**, ce qui règle le cas des deux classes extrêmes non bornées ($X \leq 5$ et $X > 25$) : elles n'ont pas de centre de classe, et un milieu calculé avec le minimum ou le maximum observé dépendrait d'une seule valeur extrême (@tbl-regresso).
+
+```{r}
+#| label: tbl-regresso
+#| tbl-cap: "Régressogramme : effectif, abscisse représentative et moyenne de medv par classe de lstat"
+tab(data.frame(Classe = levels(classes), Effectif = as.vector(table(classes)),
+               `Bornes utilisées` = paste0("[", f(bornes_g, 2), " ; ", f(bornes_d, 2), "]"),
+               `Abscisse repr. (moyenne de X)` = abs_x, `Moyenne de medv` = moy_y,
+               check.names = FALSE), digits = 2, size = 9)
+```
+
+Sans supposer de forme, il retrouve la **courbure** : la moyenne chute de `r f(moy_y[1] - moy_y[2], 1)` milliers de dollars entre les deux premières classes, contre `r f(moy_y[5] - moy_y[6], 1)` entre les deux dernières. La droite, elle, sous-estime les extrémités et surestime le centre.
+
+## Modèles polynomiaux et choix du modèle
+
+```{r}
+#| label: polys
+mods <- list(`Degré 1 (linéaire)` = modele,
+             `Degré 2` = lm(medv ~ poly(lstat, 2, raw = TRUE), data = Boston),
+             `Degré 3` = lm(medv ~ poly(lstat, 3, raw = TRUE), data = Boston),
+             `Degré 4` = lm(medv ~ poly(lstat, 4, raw = TRUE), data = Boston))
+r2  <- sapply(mods, \(m) summary(m)$r.squared)
+r2a <- sapply(mods, \(m) summary(m)$adj.r.squared)
+```
+
+```{r}
+#| label: fig-polys
+#| fig-cap: "Ajustements polynomiaux de degrés 1 à 4 de medv en fonction de lstat (n = 506)"
+#| fig-width: 6.5
+#| fig-height: 3
+grille <- data.frame(lstat = seq(min(X), max(X), length.out = 300))
+cols_p <- c(gris, col1, col2, col3)
+style(mar = c(3.5, 3.8, 0.8, 0.5))
+plot(X, Y, pch = 16, cex = 0.5, col = adjustcolor(gris, 0.35),
+     xlab = "lstat (% de population à faible statut)", ylab = "medv (milliers de $)")
+for (k in 1:4) lines(grille$lstat, predict(mods[[k]], grille), col = cols_p[k],
+                     lwd = 2.2, lty = ifelse(k == 1, 2, 1))
+legend("topright", sapply(seq_along(mods), \(k) as.expression(bquote(.(names(mods)[k]) ~ ":" ~ R^2 == .(f(r2[k], 3))))),
+       col = cols_p, lwd = 2.2, lty = c(2, 1, 1, 1), bty = "n", cex = 0.75)
+```
+
+-   Le **degré 2** fait passer le R² de `r f(r2[1], 3)` à `r f(r2[2], 3)` : il capte l'essentiel de la courbure.
+-   Les **degrés 3 et 4** n'ajoutent qu'environ 1,5 point chacun (`r f(r2[3], 3)` et `r f(r2[4], 3)`).
+-   Aux extrémités, le degré 2 **remonte**, ce qui n'a pas de sens ; le degré 3 reste décroissant.
+
+Un **R² plus élevé ne garantit pas une meilleure prévision** : il est calculé sur les données qui ont servi à estimer le modèle et augmente toujours quand on ajoute un terme. Un modèle trop souple suit aussi le bruit des données (**surajustement**).
+
+```{r}
+#| label: tbl-aic
+#| tbl-cap: "Comparaison des modèles : nombre de paramètres, R², R² ajusté, AIC et erreur de prévision en validation croisée (10 blocs)"
+set.seed(2026)
+blocs <- sample(rep(1:10, length.out = nB))
+rmse_cv <- function(d) {
+  err <- unlist(lapply(1:10, \(b) {
+    m <- lm(medv ~ poly(lstat, d, raw = TRUE), data = Boston[blocs != b, ])
+    Boston$medv[blocs == b] - predict(m, Boston[blocs == b, ])
+  }))
+  sqrt(mean(err^2))
+}
+m10 <- lm(medv ~ poly(lstat, 10), data = Boston)
+aic <- sapply(mods, AIC)
+comp <- data.frame(
+  Modèle = c(names(mods), "Degré 10 (illustration)"),
+  Paramètres = c(2:5, 11),
+  R2 = c(r2, summary(m10)$r.squared),
+  `R² ajusté` = c(r2a, summary(m10)$adj.r.squared),
+  AIC = c(aic, AIC(m10)),
+  `Écart à l'AIC min.` = c(aic, AIC(m10)) - min(aic),
+  `Erreur CV (RMSE)` = sapply(c(1:4, 10), rmse_cv),
+  check.names = FALSE)
+names(comp)[3] <- "R²"
+tab(comp, digits = 2, size = 8.5) |> row_spec(4, hline_after = TRUE)
+```
+
+L'**AIC** ($-2\ln L + 2k$, fonction `AIC()`) combine la qualité d'ajustement, mesurée par la vraisemblance L, et une pénalité proportionnelle au nombre k de paramètres : plus il est faible, meilleur est le compromis. Il diminue à chaque degré, mais de façon très inégale : −`r f(aic[1] - aic[2], 0)` du degré 1 au degré 2, puis −`r f(aic[2] - aic[3], 0)` et −`r f(aic[3] - aic[4], 0)`. Il est le plus bas pour le degré 4 (@tbl-aic), mais **on retient le degré 3** :
+
+-   l'essentiel du gain est déjà acquis à ce degré ;
+-   c'est le seul modèle **décroissant sur toute l'étendue** observée ;
+-   son erreur de prévision (validation croisée) est proche de celle du degré 4, et le degré 10 montre qu'un modèle trop complexe prévoit moins bien ;
+-   un modèle plus simple est plus facile à interpréter et plus stable près des bornes.
+
+Le degré 3 n'explique toutefois qu'environ deux tiers de la variance, garde les défauts des données (plafonnement, dispersion variable) et n'a pas de valeur causale.
+
+# Conclusion {.unnumbered}
+
+**Partie 1.** Dans l'extrait de la CPS de 2012, le salaire horaire est très inégalement réparti, ce qui justifie l'usage de la médiane. Il est nettement associé au diplôme et à la profession. L'écart entre hommes et femmes change selon qu'on compare l'ensemble ou des professions identiques : il dépend aussi de la répartition des sexes entre métiers.
+
+**Partie 2.** La valeur des logements à Boston en 1970 diminue fortement avec la part de population à faible statut, mais pas de façon linéaire. Un polynôme de degré 3 (R² = `r f(r2[3], 2)`) offre le meilleur compromis entre qualité d'ajustement, forme plausible et simplicité.
+
+Dans les deux cas, ces résultats **décrivent des associations** : pour les expliquer, il faudrait des données plus récentes et des modèles intégrant plusieurs variables.
+
+## Reproductibilité et utilisation de l'IA {.unnumbered}
+
+Tous les tableaux, graphiques et nombres cités sont produits par le code de ce document Quarto, qui se recompile entièrement à partir de `Recensement.txt` et du package `MASS`. Aucune donnée n'est modifiée à la main.
+
+**Déclaration d'usage de l'IA.** Nous avons utilisé l'assistant Claude (Anthropic) comme outil d'appui, principalement pour prendre en main Quarto, réaliser la mise en page du rapport (en-tête, page de garde, placement des tableaux et figures) et en organiser la structure. Il nous a également proposé du code R et des suggestions de rédaction, que nous avons retravaillés. L'analyse des données, la vérification des résultats, les choix méthodologiques et la rédaction finale des interprétations sont notre travail. Nous sommes en mesure d'expliquer chacune des méthodes, le code et les conclusions du rapport.
+
+## Bibliographie {.unnumbered}
+
+-   Documentation officielle de R et de ses packages. <https://www.r-project.org/>
+-   Mellouk, M. *Supports de cours et script R du module Statistiques et Probabilités*, Moodle, Université Paris Cité, 2026–2027.
+-   U.S. Bureau of Labor Statistics (2025). *Characteristics of minimum wage workers, 2024*. <https://www.bls.gov/opub/reports/minimum-wage/2024>
+
+```{=latex}
+\appendix
+```
+
+# Annexe : code R complet {#sec-annexe}
+
+```{r}
+#| label: tbl-controle
+#| tbl-cap: "Tableau synthétique de contrôle des données importées"
+tab(controle, size = 8.5)
+```
+
+```{r}
+#| label: tbl-modalites
+#| tbl-cap: "Modalités présentes et effectifs des variables qualitatives (n = 599)"
+tab(modalites, size = 8) |> column_spec(2, width = "13cm")
+```
+
+```{r}
+#| label: fig-barres-annexe
+#| fig-cap: "Répartition des individus par sexe, appartenance syndicale et région (pourcentages, n = 599)"
+#| fig-width: 8
+#| fig-height: 2.6
+layout(matrix(c(1, 2), 1), widths = c(1.3, 1))
+
+# Sexe et syndicalisation : une barre empilée à 100 % par variable
+style(mar = c(3.5, 7.5, 1.5, 1))
+ps <- 100 * prop.table(table(df$SEXE))
+py <- 100 * prop.table(table(df$SYNDICAT))
+m  <- cbind(Sexe = c(ps, 0, 0), Syndicat = c(0, 0, py))
+b  <- barplot(m, horiz = TRUE, col = c(col1, col2, col1, col2), border = "white",
+              xlab = "% des individus", main = "Sexe et syndicalisation", cex.names = 0.85)
+text(c(ps[1] / 2, ps[1] + ps[2] / 2), b[1],
+     paste0(c("Femmes", "Hommes"), "\n", f(ps), " %"), col = "white", cex = 0.7)
+text(c(py[1] / 2, py[1] + py[2] / 2), b[2],
+     paste0(c("Non synd.", "Synd."), "\n", f(py), " %"), col = "white", cex = 0.7)
+
+# Région : barres horizontales triées
+par(mar = c(3.5, 8.5, 1.5, 1))
+p <- sort(100 * prop.table(table(factor(df$REGION, labels = lib$REGION[levels(df$REGION)]))))
+b <- barplot(p, horiz = TRUE, col = col1, border = NA, xlim = c(0, 40),
+             xlab = "% des individus", main = "Région", cex.names = 0.8)
+text(p, b, f(p), pos = 4, cex = 0.7, col = "#444444")
+```
